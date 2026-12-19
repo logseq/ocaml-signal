@@ -37,6 +37,7 @@ jobs:
 
       - name: Install dependencies
         run: |
+          opam pin add --no-action --yes dune 3.24.2
           opam install . --deps-only --with-test
           opam install melange odoc
 

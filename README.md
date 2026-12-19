@@ -27,7 +27,7 @@ See `src/signal.mli` for the documented API.
 
 ## Building
 
-Pinned toolchain: OCaml 5.5.2, opam 2.6.1, Dune 3.24.2, Melange 7.0.1-55; do not upgrade independently.
+Pinned toolchain: OCaml 5.5.2, opam 2.6.1, Dune 3.24.2, Melange 7.0.1-55; package dependencies are declared in `dune-project`; do not upgrade independently.
 
 ```sh
 opam install . --deps-only --with-test
