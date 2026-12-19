@@ -11,9 +11,9 @@ homepage: "https://github.com/logseq/ocaml-signal"
 doc: "https://github.com/logseq/ocaml-signal"
 bug-reports: "https://github.com/logseq/ocaml-signal/issues"
 depends: [
-  "ocaml" {>= "5.1"}
-  "dune" {>= "3.17" & >= "3.17"}
-  "melange" {>= "6.0"}
+  "ocaml" {= "5.5.2"}
+  "dune" {>= "3.17" & = "3.24.2"}
+  "melange" {= "7.0.1-55"}
   "alcotest" {with-test}
   "qcheck-core" {with-test & >= "0.25"}
   "odoc" {with-doc}

@@ -27,40 +27,12 @@ See `src/signal.mli` for the documented API.
 
 ## Building
 
-### Toolchain
-
-This repository is built and tested with the fixed Logseq OCaml toolchain:
-
-- OCaml 5.5.2 (`ocamlc` and `ocamlopt`)
-- opam CLI 2.6.1
-- Dune 3.24.2
-- Melange 7.0.1-55
-
-Node.js 24 runs the Melange JavaScript test. js_of_ocaml is not used.
-
-These versions are pinned as a set. Do not upgrade any of them independently.
-Changing the toolchain requires explicit coordinated approval across the
-affected Logseq OCaml repositories; after approval, refresh the repository's
-lockfiles, CI lanes and caches, this documentation, and rerun the tests.
-
-Concrete setup and check from a fresh checkout:
+Pinned in `dune-project`: OCaml 5.5.2, opam 2.6.1, Dune 3.24.2, Melange 7.0.1-55; do not upgrade independently.
 
 ```sh
-opam --version # must print 2.6.1
-opam switch create . --no-install --yes \
-  --packages=ocaml-base-compiler.5.5.2,dune.3.24.2,melange.7.0.1-55
-opam install . --deps-only --with-test -y
-bash script/check_toolchain.sh
-```
-
-The switch invariant holds the exact compiler and build tools, so subsequent
-opam installs cannot float Dune or Melange. The check script verifies the
-installed tool and package versions. CI runs the same check after dependency
-installation and before builds.
-
-```sh
-opam exec -- dune build
-opam exec -- dune runtest
+opam install . --deps-only --with-test
+dune build
+dune runtest
 ```
 
 The library builds for native, bytecode, and Melange.
