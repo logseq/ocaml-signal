@@ -19,8 +19,8 @@
  (description
   "Reactive values, scoped state, lifecycle, effects, switches, and keyed collections.")
  (depends
-  (ocaml (>= 5.1))
-  (dune (>= 3.17))
-  (melange (>= 6.0))
+  (ocaml (= 5.5.2))
+  (dune (= 3.24.2))
+  (melange (= 7.0.1-55))
   (alcotest :with-test)
   (qcheck-core (and :with-test (>= 0.25)))))
