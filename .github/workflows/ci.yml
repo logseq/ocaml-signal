@@ -18,9 +18,18 @@ jobs:
       - name: Set up OCaml
         uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: "5"
+          ocaml-compiler: "5.5.2"
           cache: true
+          cache-prefix: v3-ocaml-5.5.2-dune-3.24.2-melange-7.0.1-55
           dune-cache: true
+
+      - name: Verify pinned opam client
+        run: |
+          actual="$(opam --version)"
+          if [ "$actual" != "2.6.1" ]; then
+            echo "opam client drift: got $actual, expected 2.6.1" >&2
+            exit 1
+          fi
 
       - name: Get dependency cache key
         id: toolchain
@@ -33,12 +42,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: _opam
-          key: opam-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.ocaml }}-${{ steps.toolchain.outputs.opam }}-${{ steps.toolchain.outputs.month }}-${{ hashFiles('*.opam', 'dune-project', '.github/workflows/ci.yml') }}
+          key: opam-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.ocaml }}-${{ steps.toolchain.outputs.opam }}-dune-3.24.2-melange-7.0.1-55-${{ steps.toolchain.outputs.month }}-${{ hashFiles('*.opam', 'dune-project', '.github/workflows/ci.yml') }}
+
+      - name: Install pinned OCaml toolchain
+        run: opam install --yes dune.3.24.2 melange.7.0.1-55
 
       - name: Install dependencies
         run: |
-          opam install . --deps-only --with-test
-          opam install melange odoc
+          opam install . --deps-only --with-test -y
+          opam install --yes odoc
+
+      - name: Verify pinned OCaml toolchain
+        run: bash script/check_toolchain.sh
 
       - name: Build
         run: opam exec -- dune build
