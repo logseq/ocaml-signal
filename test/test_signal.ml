@@ -555,6 +555,68 @@ let test_cancellation_during_notification () =
   stabilize owner;
   check_int "cancelled callback is skipped in the current publication" 0 !calls
 
+let test_connect_failure_unlinks_user_and_retries () =
+  let owner = scheduler () in
+  let input = state owner 0 in
+  let fail_connect = ref false in
+  let derived =
+    map
+      (fun v ->
+        if !fail_connect && v = 1 then failwith "connect";
+        v * 2)
+      (value input)
+  in
+  set input 1;
+  stabilize owner;
+  fail_connect := true;
+  (match subscribe ~emit_initial:false derived ignore with
+  | _ -> Alcotest.fail "connect exception must propagate"
+  | exception Failure message ->
+      Alcotest.(check string) "connect exception" "connect" message);
+  fail_connect := false;
+  let seen = ref [] in
+  let _subscription =
+    subscribe ~emit_initial:false derived (fun v -> seen := !seen @ [ v ])
+  in
+  set input 2;
+  stabilize owner;
+  Alcotest.(check (list int)) "retried subscription observes updates" [ 4 ]
+    !seen
+
+let test_new_subscriber_after_cancelled_cutoff_misses_wave () =
+  let owner = scheduler () in
+  let input = state owner 0 in
+  let c_subscription = ref None in
+  let a_seen = ref [] in
+  let b_seen = ref [] in
+  let c_seen = ref [] in
+  let d_seen = ref [] in
+  ignore
+    (subscribe ~emit_initial:false (value input) (fun v ->
+         a_seen := !a_seen @ [ v ];
+         if v = 1 then begin
+           Option.iter dispose_subscription !c_subscription;
+           ignore
+             (subscribe ~emit_initial:false (value input) (fun v ->
+                  d_seen := !d_seen @ [ v ]))
+         end));
+  ignore
+    (subscribe ~emit_initial:false (value input) (fun v ->
+         b_seen := !b_seen @ [ v ]));
+  c_subscription :=
+    Some
+      (subscribe ~emit_initial:false (value input) (fun v ->
+           c_seen := !c_seen @ [ v ]));
+  set input 1;
+  stabilize owner;
+  Alcotest.(check (list int)) "first subscriber sees the wave" [ 1 ] !a_seen;
+  Alcotest.(check (list int)) "second subscriber sees the wave" [ 1 ] !b_seen;
+  Alcotest.(check (list int)) "cancelled subscriber misses the wave" [] !c_seen;
+  Alcotest.(check (list int)) "new subscriber misses the old wave" [] !d_seen;
+  set input 2;
+  stabilize owner;
+  Alcotest.(check (list int)) "new subscriber sees the next wave" [ 2 ] !d_seen
+
 let test_signal_disposal_during_notification () =
   let owner = scheduler () in
   let input = state owner 0 in
@@ -769,6 +831,20 @@ let test_keyed_function_payloads () =
     (snd (get (List.assoc "a" !signals)) ());
   dispose_keyed collection
 
+let test_shared_unwatched_inputs () =
+  let scheduler = scheduler () in
+  let input = state scheduler 0 in
+  let rec build depth x =
+    if depth = 0 then x else build (depth - 1) (map2 max x x)
+  in
+  let root = build 28 (value input) in
+  set input 5;
+  stabilize scheduler;
+  check_int "shared input refreshed" 5 (sample root);
+  set input 8;
+  stabilize scheduler;
+  check_int "next pull refreshes again" 8 (sample root)
+
 let test_deep_acyclic_chain_does_not_hit_round_cap () =
   let scheduler = scheduler () in
   let input = state scheduler 0 in
@@ -832,6 +908,10 @@ let () =
             test_stabilization_recovers_after_transform_exception;
           Alcotest.test_case "cancellation during notification" `Quick
             test_cancellation_during_notification;
+          Alcotest.test_case "connect failure unlinks user and retries" `Quick
+            test_connect_failure_unlinks_user_and_retries;
+          Alcotest.test_case "new subscriber after cancelled cutoff misses wave"
+            `Quick test_new_subscriber_after_cancelled_cutoff_misses_wave;
           Alcotest.test_case "signal disposal during notification" `Quick
             test_signal_disposal_during_notification;
           Alcotest.test_case "keyed parent disposal during notification" `Quick
@@ -853,6 +933,7 @@ let () =
             test_keyed_pending_item_update;
           Alcotest.test_case "keyed function payloads" `Quick
             test_keyed_function_payloads;
+          Alcotest.test_case "shared unwatched inputs" `Quick test_shared_unwatched_inputs;
           Alcotest.test_case "deep acyclic chain does not hit the round cap"
             `Quick test_deep_acyclic_chain_does_not_hit_round_cap;
           Alcotest.test_case "nested dispose completes before return" `Quick

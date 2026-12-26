@@ -22,6 +22,7 @@ type 'a node = {
   mutable callback : 'a -> unit;
   mutable alive : bool;
   disposed : bool ref;
+  registration : int;
   mutable prev : 'a node option;
   mutable next : 'a node option;
 }
@@ -30,9 +31,10 @@ type 'a dll = {
   mutable first : 'a node option;
   mutable last : 'a node option;
   mutable count : int;
+  mutable next_registration : int;
 }
 
-let dll () = { first = None; last = None; count = 0 }
+let dll () = { first = None; last = None; count = 0; next_registration = 0 }
 
 type scheduler = {
   effects : (unit -> unit) Queue.t;
@@ -300,8 +302,17 @@ let consider_listeners (signal : 'a signal) =
 
 let link ?(connect_now = true) (signal : 'a signal) (dll : 'a dll)
     (callback : 'a -> unit) (disposed : bool ref) : 'a node =
+  let registration = dll.next_registration in
+  dll.next_registration <- dll.next_registration + 1;
   let node =
-    ({ callback; alive = true; disposed; prev = dll.last; next = None }
+    ({
+       callback;
+       alive = true;
+       disposed;
+       registration;
+       prev = dll.last;
+       next = None;
+     }
       : 'a node)
   in
   (match dll.last with
@@ -309,7 +320,13 @@ let link ?(connect_now = true) (signal : 'a signal) (dll : 'a dll)
   | Some prev -> prev.next <- Some node);
   dll.last <- Some node;
   dll.count <- dll.count + 1;
-  if connect_now && listeners signal = 1 then connect signal;
+  if connect_now && listeners signal = 1 then
+    (try connect signal
+     with exn ->
+       let captured = capture_exn exn in
+       unlink_sub dll node;
+       disposed := true;
+       raise_captured captured);
   node
 
 let cancel_node (signal : 'a signal) (dll : 'a dll) (node : 'a node) =
@@ -361,7 +378,7 @@ let notify_internal (signal : 'a signal) value =
     ()
   done
 
-let notify_users (signal : 'a signal) value stop =
+let notify_users (signal : 'a signal) value cutoff =
   let error = ref None in
   let node = ref signal.users.first in
   let continue = ref true in
@@ -370,13 +387,13 @@ let notify_users (signal : 'a signal) value stop =
     | None -> continue := false
     | Some current ->
         let next = current.next in
-        let at_stop =
-          match stop with None -> false | Some stop -> current == stop
-        in
-        if current.alive && not signal.disposed then
+        if
+          current.registration <= cutoff && current.alive
+          && not signal.disposed
+        then
           (try current.callback value
            with exn -> note_exn error exn);
-        if at_stop || signal.disposed then continue := false else node := next
+        if signal.disposed then continue := false else node := next
   done;
   raise_if !error
 
@@ -387,10 +404,11 @@ let publish (signal : 'a signal) value =
     notify_internal signal value;
     match signal.users.last with
     | None -> ()
-    | Some _ as stop ->
+    | Some last ->
+        let cutoff = last.registration in
         let delivered = signal.current in
         Queue.add
-          (fun () -> notify_users signal delivered stop)
+          (fun () -> notify_users signal delivered cutoff)
           signal.owner.observers
   end
 
@@ -595,6 +613,7 @@ let should_enter node force =
 let refresh_from (Pack root) =
   let visiting = ref [] in
   let stack = ref [ `Enter (Pack root, true) ] in
+  let clear () = List.iter (fun (Pack node) -> node.in_pull <- false) !visiting in
   try
     while !stack <> [] do
       match List.hd !stack with
@@ -608,12 +627,12 @@ let refresh_from (Pack root) =
           end
       | `Leave (Pack node) ->
           stack := List.tl !stack;
-          node.apply ();
-          node.in_pull <- false
-    done
+          node.apply ()
+    done;
+    clear ()
   with exn ->
     let captured = capture_exn exn in
-    List.iter (fun (Pack node) -> node.in_pull <- false) !visiting;
+    clear ();
     raise_captured captured
 
 let connect_from (Pack root) =
